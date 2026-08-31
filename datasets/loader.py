@@ -1,6 +1,41 @@
-from torch.utils.data import DataLoader
+from bisect import bisect_right
+
+import numpy as np
+from torch.utils.data import DataLoader, Dataset
 
 from datasets.build import build_dataset
+
+
+class SequentialSplitDataset(Dataset):
+    """Concatenate chronological dataset splits without mixing their windows."""
+
+    def __init__(self, datasets, split_names):
+        self.datasets = list(datasets)
+        self.split_names = list(split_names)
+        self.split_lengths = {
+            name: len(dataset)
+            for name, dataset in zip(self.split_names, self.datasets)
+        }
+        self.cumulative_lengths = []
+        running = 0
+        for dataset in self.datasets:
+            running += len(dataset)
+            self.cumulative_lengths.append(running)
+        first = self.datasets[0]
+        # CoBA only uses len(dataset.test) in its final stream-length assertion.
+        self.test = np.empty(
+            running + first.seq_len + first.pred_len - 1, dtype=np.uint8
+        )
+
+    def __len__(self):
+        return self.cumulative_lengths[-1]
+
+    def __getitem__(self, index):
+        dataset_index = bisect_right(self.cumulative_lengths, index)
+        previous = (
+            0 if dataset_index == 0 else self.cumulative_lengths[dataset_index - 1]
+        )
+        return self.datasets[dataset_index][index - previous]
 
 
 def construct_loader(cfg, split, batch_size=None):
@@ -92,3 +127,27 @@ def get_domain_shift_dataloader(cfg, batch_size=None):
     loader = construct_loader(cfg, "test", batch_size=batch_size)
     cfg.DATA.NAME = orig_dataset_name
     return loader
+
+
+def get_sequential_splits_dataloader(
+    cfg, split_names, batch_size=None, domain_shift=False
+):
+    """Build a chronological train->val->test stream for delayed-label TTA."""
+
+    original_name = cfg.DATA.NAME
+    if domain_shift:
+        cfg.DATA.NAME = cfg.DATA.DOMAIN_SHIFT_TARGET
+    try:
+        datasets = [build_dataset(cfg, split) for split in split_names]
+    finally:
+        cfg.DATA.NAME = original_name
+    dataset = SequentialSplitDataset(datasets, split_names)
+    effective_batch_size = len(dataset) if batch_size is None else batch_size
+    return DataLoader(
+        dataset,
+        batch_size=effective_batch_size,
+        shuffle=False,
+        num_workers=cfg.DATA_LOADER.NUM_WORKERS,
+        pin_memory=cfg.DATA_LOADER.PIN_MEMORY,
+        drop_last=False,
+    )

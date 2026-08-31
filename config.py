@@ -87,6 +87,7 @@ _C.TTA.METHOD = 'TAFAS'
 _C.TTA.MODULE_NAMES_TO_ADAPT = 'cali'  # all, norm, etc
 _C.TTA.LOG = False
 _C.TTA.RESET = False
+_C.TTA.EVAL_SPLITS = "test"  # e.g. "train,val,test" for long target streams
 _C.TTA.SOLVER = CN()
 _C.TTA.SOLVER.OPTIMIZING_METHOD = 'adam'
 _C.TTA.SOLVER.BASE_LR = 0.005
@@ -294,10 +295,45 @@ _C.TTA.TPA = CN()
 _C.TTA.TPA.N_SOURCE = 16
 _C.TTA.TPA.N_ONLINE = 16
 _C.TTA.TPA.ANCHOR_CAPACITY = 64
-_C.TTA.TPA.DISTILL_MODE = "mean"  # "mean" or "query_weighted"
+_C.TTA.TPA.DISTILL_MODE = "mean"  # mean/query_weighted/optimized/optimized_mean/optimized_sample/legacy_mean/legacy_optimized_mean/legacy_separate_mean/legacy_label_mean/distill_only/distill_rebase
+_C.TTA.TPA.LEGACY_VALUE_MODE = "final_minus_base"  # final_minus_base/final_minus_base_source/gt_minus_base_source
 _C.TTA.TPA.REPLAY_BATCH_SIZE = 128
 _C.TTA.TPA.COHERENCE_EPS = 1e-8
+_C.TTA.TPA.PROTOTYPE_OPT_STEPS = 10
+_C.TTA.TPA.PROTOTYPE_OPT_LR = 1e-2
+_C.TTA.TPA.UNIFIED_RETRIEVAL_ENABLED = False
+_C.TTA.TPA.HISTORICAL_REPLAY_ONLY = False
+_C.TTA.TPA.DIVERSE_REPLAY_ONLY = False
+_C.TTA.TPA.STOP_WHEN_FULL = False
+_C.TTA.TPA.ONLINE_UPDATE_STRATEGY = "legacy"  # legacy/stop_when_full/warmup_then_stop/fifo_replace/most_similar_replace
+_C.TTA.TPA.ONLINE_WARMUP_BATCHES = 16
+# Maximum number of post-fill online prototype replacements. A negative
+# value keeps the historical unlimited behaviour; zero disables replacement.
+_C.TTA.TPA.ONLINE_MAX_REPLACEMENTS = -1
+# Fraction of a newly accepted candidate value absorbed by an existing slot.
+# 1.0 preserves hard replacement; 0.0 keeps the old value.
+_C.TTA.TPA.ONLINE_VALUE_UPDATE_ALPHA = 1.0
+# When enabled, an accepted post-fill candidate replaces both the matched
+# online key and value. False preserves the newer fixed-key value update.
+_C.TTA.TPA.ONLINE_REPLACE_KEY = False
+# Fixed-capacity online-memory value training after all slots are filled.
+_C.TTA.TPA.ONLINE_VALUE_TRAINING = "none"  # none/recent_only/recent_replay/joint_kv
 _C.TTA.TPA.SAVE_STATE = True
+_C.TTA.TPA.BANK_MODE = "source_online"  # frequency_only/source_only/source_online
+_C.TTA.TPA.REPLACEMENT_ENABLED = True
+_C.TTA.TPA.ONLINE_GATE_ENABLED = False
+_C.TTA.TPA.DELAYED_ADMISSION_ENABLED = False
+_C.TTA.TPA.SHADOW_FREQUENCY_DIAGNOSTIC = False
+_C.TTA.TPA.UTILITY_ROUTING_ENABLED = False
+_C.TTA.TPA.UTILITY_ROUTING_CAPACITY = 128
+_C.TTA.TPA.SOURCE_GATE_ENABLED = False
+_C.TTA.TPA.STATIC_SOURCE_MODE = "none"  # none/source/base
+_C.TTA.TPA.QUERY_DIAGNOSTIC_ENABLED = False
+_C.TTA.TPA.ORACLE_MEMORY_DIAGNOSTIC = False
+_C.TTA.TPA.PROTOTYPE_REPRESENTATION_DIAGNOSTIC = False
+_C.TTA.TPA.OBSERVABLE_STATE_UTILITY_DIAGNOSTIC = False
+_C.TTA.TPA.TEMPORAL_CORRECTION_PERSISTENCE_DIAGNOSTIC = False
+_C.TTA.TPA.PERIOD_PARTIAL_CORRECTION_DIAGNOSTIC = False
 
 # PKA adapter hyperparameters
 _C.TTA.PKA = CN()

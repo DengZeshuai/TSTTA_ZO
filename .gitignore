@@ -30,6 +30,10 @@ docs/
 !docs/
 docs/*
 !docs/TPA_online_knowledge_management.md
+!docs/TPA_experiment_analysis_2026-08-13.md
+!docs/TPA_handoff_2026-08-17.md
+!docs/TPA_online_optimized_prototypes_2026-08-26.md
+!docs/TPA_separate_optimized_prototypes_2026-08-26.md
 logs/
 *.json
 

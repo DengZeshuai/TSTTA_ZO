@@ -1,3 +1,4 @@
+import json
 import numpy as np
 
 import torch
@@ -14,7 +15,12 @@ from torch.utils.data import DataLoader, Subset
 from config import get_norm_method
 from models.forecast import forecast
 from utils.misc import prepare_inputs
-from datasets.loader import get_test_dataloader, get_tta_train_dataloader, get_domain_shift_dataloader
+from datasets.loader import (
+    get_domain_shift_dataloader,
+    get_sequential_splits_dataloader,
+    get_test_dataloader,
+    get_tta_train_dataloader,
+)
 
 from tta.loss import *
 from tta.tta_dual_utils.GCM import *
@@ -74,6 +80,15 @@ def build_calibration_module(cfg) -> Optional[CalibrationContainer]:
             'n_static': cfg.TTA.TPA.N_SOURCE,
             'n_online': cfg.TTA.TPA.N_ONLINE,
             'target_start_idx': cfg.DATA.TARGET_START_IDX,
+            'bank_mode': cfg.TTA.TPA.BANK_MODE,
+            'online_gate_enabled': cfg.TTA.TPA.ONLINE_GATE_ENABLED,
+            'unified_retrieval_enabled': (
+                cfg.TTA.TPA.UNIFIED_RETRIEVAL_ENABLED
+            ),
+            'utility_routing_enabled': cfg.TTA.TPA.UTILITY_ROUTING_ENABLED,
+            'utility_routing_capacity': cfg.TTA.TPA.UTILITY_ROUTING_CAPACITY,
+            'source_gate_enabled': cfg.TTA.TPA.SOURCE_GATE_ENABLED,
+            'static_source_mode': cfg.TTA.TPA.STATIC_SOURCE_MODE,
         }
         params.update(tpa_params)
     elif model_type == 'CoBA_GCM':
@@ -160,13 +175,32 @@ class Adapter(nn.Module):
         self.optimizer = get_optimizer(trainable_params, cfg.TTA)
         self.optimizer_state = deepcopy(self.optimizer.state_dict())
         
-        if cfg.TTA.DOMAIN_SHIFT:
+        eval_splits = [
+            split.strip()
+            for split in cfg.TTA.EVAL_SPLITS.split(",")
+            if split.strip()
+        ]
+        use_full_stream = eval_splits != ["test"]
+        if use_full_stream:
+            self.test_loader = get_sequential_splits_dataloader(
+                cfg,
+                eval_splits,
+                domain_shift=cfg.TTA.DOMAIN_SHIFT,
+            )
+        elif cfg.TTA.DOMAIN_SHIFT:
             self.test_loader = get_domain_shift_dataloader(cfg)
         else:
             self.test_loader = get_test_dataloader(cfg)
         self.test_data = self.test_loader.dataset.test
         batch_size = len(self.test_loader.dataset)
-        if cfg.TTA.DOMAIN_SHIFT:
+        if use_full_stream:
+            self.test_loader = get_sequential_splits_dataloader(
+                cfg,
+                eval_splits,
+                batch_size=batch_size,
+                domain_shift=cfg.TTA.DOMAIN_SHIFT,
+            )
+        elif cfg.TTA.DOMAIN_SHIFT:
             self.test_loader = get_domain_shift_dataloader(cfg, batch_size=batch_size)
         else:
             self.test_loader = get_test_dataloader(cfg, batch_size=batch_size)
@@ -472,6 +506,29 @@ class Adapter(nn.Module):
         self.mae_all = np.concatenate(self.mae_all)
         self.mse_per_var_all = np.concatenate(self.mse_per_var_all)
         assert len(self.mse_all) == len(self.test_loader.dataset)
+
+        split_lengths = getattr(self.test_loader.dataset, "split_lengths", None)
+        if split_lengths:
+            split_metrics = {}
+            start = 0
+            for split_name, length in split_lengths.items():
+                end = start + length
+                split_metrics[split_name] = {
+                    "n_samples": length,
+                    "mse": float(self.mse_all[start:end].mean()),
+                    "mae": float(self.mae_all[start:end].mean()),
+                }
+                start = end
+            os.makedirs(self.cfg.RESULT_DIR, exist_ok=True)
+            with open(
+                os.path.join(
+                    self.cfg.RESULT_DIR,
+                    f"{self.save_name}-split-metrics.json",
+                ),
+                "w",
+                encoding="utf-8",
+            ) as file:
+                json.dump(split_metrics, file, ensure_ascii=False, indent=2)
         
         dataset_name = self.cfg.DATA.NAME if not self.cfg.TTA.DOMAIN_SHIFT else f"{self.cfg.DATA.NAME}_2_{self.cfg.DATA.DOMAIN_SHIFT_TARGET}"
         save_tta_results(
